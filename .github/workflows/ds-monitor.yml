@@ -1,0 +1,51 @@
+name: DS Monitor
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ds-monitor
+  cancel-in-progress: true
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install deps
+        run: pip install requests
+
+      - name: Restore state
+        run: |
+          git fetch origin ds-state --depth=1 || true
+          git checkout origin/ds-state -- ds_state.json || echo '{}' > ds_state.json
+
+      - name: Run monitor
+        env:
+          DS_KEY: ${{ secrets.DS_KEY }}
+          ALERT_STEP: ${{ vars.ALERT_STEP || '50' }}
+          DD_BOT_TOKEN: ${{ secrets.DD_BOT_TOKEN }}
+          DD_BOT_SECRET: ${{ secrets.DD_BOT_SECRET }}
+        run: python monitor.py
+
+      - name: Save state
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git checkout -B ds-state
+          git add ds_state.json
+          git diff --quiet --cached || git commit -m "update state"
+          git push origin ds-state --force
